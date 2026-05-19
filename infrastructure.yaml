@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EquiCart Infrastructure
+
+Parameters:
+
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+
+  DBUsername:
+    Type: String
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+
+  MyIP:
+    Type: String
+    Description: Your local public IP with /32
+
+Resources:
+
+# ---------------- VPC ----------------
+
+  EquiCartVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+# ---------------- Internet Gateway ----------------
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref EquiCartVPC
+      InternetGatewayId: !Ref InternetGateway
+
+# ---------------- Public Subnet ----------------
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref EquiCartVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: ap-south-1a
+      MapPublicIpOnLaunch: true
+
+# ---------------- Backend Security Group ----------------
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Backend Security Group
+      VpcId: !Ref EquiCartVPC
+
+      SecurityGroupIngress:
+
+        # SSH only from your IP
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref MyIP
+
+        # HTTP
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+        # HTTPS
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+        # FastAPI backend
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 0.0.0.0/0
+
+# ---------------- RDS Security Group ----------------
+
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: RDS Security Group
+      VpcId: !Ref EquiCartVPC
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref BackendSecurityGroup
+
+# ---------------- EC2 ----------------
+
+  BackendEC2:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      KeyName: !Ref KeyName
+      ImageId: ami-0f5ee92e2d63afc18
+      SubnetId: !Ref PublicSubnet
+
+      SecurityGroupIds:
+        - !Ref BackendSecurityGroup
+
+      Tags:
+        - Key: Name
+          Value: EquiCart-Backend
+
+# ---------------- S3 ----------------
+
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: equicart-frontend-devendra-2026
+
+Outputs:
+
+  VPCId:
+    Value: !Ref EquiCartVPC
+
+  EC2PublicIP:
+    Value: !GetAtt BackendEC2.PublicIp
